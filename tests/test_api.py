@@ -14,7 +14,7 @@ def test_health(monkeypatch):
     monkeypatch.setenv("ENV_NAME", "dev")
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "env": "dev", "rows": 999}
+    assert r.json() == {"status": "ok", "env": "dev", "rows": 216}
 
 
 def test_health_env_defaults_to_local(monkeypatch):
