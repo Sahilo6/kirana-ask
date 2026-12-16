@@ -1,0 +1,4 @@
+# What the app needs to run. Pinned, so every install is the same.
+fastapi==0.165.2
+uvicorn==0.55.0
+pydantic==2.14.4
