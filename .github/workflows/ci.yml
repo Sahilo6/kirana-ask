@@ -21,3 +21,20 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build --provenance=false -t kirana-ask .
+      - name: Start it and wait for /api/health
+        run: |
+          docker run -d --name kirana -p 8080:8080 kirana-ask
+          for i in $(seq 1 20); do
+            if curl -sf localhost:8080/api/health; then echo; echo "healthy after $i tries"; exit 0; fi
+            sleep 1
+          done
+          docker logs kirana
+          exit 1
