@@ -1,4 +1,4 @@
-]633;E;echo "# Kirana Ask";4af1fd2e-6230-412a-94c7-5367858ef398]633;C# Kirana Ask
+# Kirana Ask";4af1fd2e-6230-412a-94c7-5367858ef398]633;C# Kirana Ask
 
 ## Evidence
 
