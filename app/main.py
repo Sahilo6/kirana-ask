@@ -1,17 +1,21 @@
-"""The web API. Two routes, typed replies, and ONE error shape for every 4xx:
+"""The web API. Three routes, typed replies, and ONE error shape for every 4xx:
 
 {"error": {"code": "...", "message": "..."}}
 """
 
 import os
+import re
+from typing import Annotated
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import data
+from app.check import check
+from app.provider import Provider, build_prompt, get_provider, provider_name
 
 app = FastAPI(title="Kirana Ask", version="0.1.0")
 
@@ -21,6 +25,7 @@ class Health(BaseModel):
     status: str
     env: str
     rows: int
+    provider: str
 
 
 class SalesReply(BaseModel):
@@ -30,6 +35,18 @@ class SalesReply(BaseModel):
     units: int
     amount_inr: int
     rows: int
+
+
+class AskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # an unknown field is a 400, not silently ignored
+    question: str = Field(min_length=3, max_length=300)
+
+
+class AskReply(BaseModel):
+    answer: str
+    facts: dict
+    model: str
+    checked: bool
 
 
 # ---------- one error shape ----------
@@ -72,7 +89,9 @@ def check_known(name: str, value: str | None, allowed: list[str]) -> None:
 # ---------- routes ----------
 @app.get("/api/health", response_model=Health)
 def health() -> Health:
-    return Health(status="ok", env=os.environ.get("ENV_NAME", "local"), rows=len(data.ROWS))
+    return Health(
+        status="ok", env=os.environ.get("ENV_NAME", "local"), rows=len(data.ROWS), provider=provider_name()
+    )
 
 
 @app.get("/api/sales", response_model=SalesReply)
@@ -86,3 +105,49 @@ def sales(
     check_known("month", month, data.months())
     total = data.total_sales(item=item, store=store, month=month)
     return SalesReply(item=item, store=store, month=month, **total)
+
+
+# ---------- ask in words ----------
+MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
+    "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9,
+    "september": 9, "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}  # fmt: skip
+MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August",
+               "September", "October", "November", "December"]  # fmt: skip
+YEAR = 2026  # the sales file covers 2026 only
+
+
+def pick(question: str) -> tuple[str | None, str | None]:
+    """Code, not the model, picks the item and the month, by plain word match."""
+    words = re.findall(r"[a-z]+", question.lower())
+    item = next((w for w in words if w in data.items()), None)
+    month_no = next((MONTHS[w] for w in words if w in MONTHS), None)
+    month = f"{YEAR}-{month_no:02d}" if month_no else None
+    return item, month
+
+
+def period_label(month: str | None) -> str:
+    if month is None:
+        return f"all of {YEAR}"
+    return f"{MONTH_NAMES[int(month[5:7]) - 1]} {YEAR}"
+
+
+def llm() -> Provider:
+    """A FastAPI dependency, so tests can swap in another provider with dependency_overrides."""
+    return get_provider()
+
+
+@app.post("/api/ask", response_model=AskReply)
+def ask(body: AskRequest, provider: Annotated[Provider, Depends(llm)]) -> AskReply:
+    item, month = pick(body.question)
+    total = data.total_sales(item=item, month=month)
+    facts = {
+        "item": item or "all items",
+        "period": period_label(month),
+        "units": total["units"],
+        "amount_inr": total["amount_inr"],
+    }
+    reply = provider.write(build_prompt(facts))  # the model's only job: words
+    answer, checked, _unsupported = check(reply.text, facts)  # code checks every number
+    return AskReply(answer=answer, facts=facts, model=provider.model, checked=checked)

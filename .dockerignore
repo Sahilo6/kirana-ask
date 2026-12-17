@@ -1,0 +1,12 @@
+# Only app/, data/ and requirements.txt belong in the image.
+.git
+.github
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+tests
+docs
+*.md
+.env
