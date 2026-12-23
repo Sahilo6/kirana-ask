@@ -1,0 +1,94 @@
+# deploy: every push to main goes to DEV. Prod changes only through promote.yml.
+#
+#   1. log in to AWS by OIDC (no stored keys): GitHub signs a token, AWS trusts this repo's main only
+#   2. build the image ONCE, push it to ECR tagged with the commit SHA, read its digest
+#   3. terraform apply dev with that digest
+#   4. smoke test dev's API; if it passes, tag the image release-<sha>: prod may run it
+#      (the page and CloudFront come in Lab P5)
+#
+# Set once in GitHub: Settings -> Secrets and variables -> Actions -> Variables:
+#   AWS_DEPLOY_ROLE_ARN   terraform -chdir=infra/bootstrap output -raw deploy_role_arn
+# Merges reach main only through a pull request with green CI (a branch ruleset, Lab P4).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # a "Run workflow" button, for a re-run by hand
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kirana-deploy # one deploy or promote at a time; the next one waits, never cancels
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  REPO: kirana-app
+  SHA: ${{ github.sha }}
+
+jobs:
+  dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write # lets this job ask GitHub for an OIDC token
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: deploy-${{ github.run_id }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Build the image once and push it (skipped if this commit's image already exists)
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+          echo "ACCOUNT=$ACCOUNT" >> "$GITHUB_ENV"
+          echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
+          if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$SHA" >/dev/null 2>&1; then
+            echo "Image $REPO:$SHA already exists (tags are immutable): reusing it."
+          else
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+            # --provenance=false: Lambda accepts a plain image, not the index Docker's newer builder makes
+            docker build --provenance=false -t "$REGISTRY/$REPO:$SHA" .
+            docker push "$REGISTRY/$REPO:$SHA"
+          fi
+          DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$SHA" \
+            --query 'imageDetails[0].imageDigest' --output text)
+          echo "IMAGE_URI=$REGISTRY/$REPO@$DIGEST" >> "$GITHUB_ENV"
+          echo "Image: $REGISTRY/$REPO@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform apply dev with that digest
+        run: |
+          terraform -chdir=infra/app init -input=false \
+            -backend-config="bucket=kirana-tfstate-$ACCOUNT" -backend-config="key=kirana/dev/terraform.tfstate"
+          terraform -chdir=infra/app apply -input=false -auto-approve -var env=dev -var "image_uri=$IMAGE_URI"
+          echo "API_URL=$(terraform -chdir=infra/app output -raw api_url)" >> "$GITHUB_ENV"
+
+      - name: Smoke test dev (one retry for a cold start)
+        run: python3 infra/smoke.py "$API_URL" || { sleep 20; python3 infra/smoke.py "$API_URL"; }
+
+      - name: Mark this image as a release (dev passed), so promote.yml may send it to prod
+        run: |
+          if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="release-$SHA" >/dev/null 2>&1; then
+            echo "release-$SHA exists already."
+          else
+            # Same manifest, one more tag: the digest does not change.
+            aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="$SHA" --output json > image.json
+            aws ecr put-image --repository-name "$REPO" --image-tag "release-$SHA" \
+              --image-manifest "$(jq -r '.images[0].imageManifest' image.json)" \
+              --image-manifest-media-type "$(jq -r '.images[0].imageManifestMediaType' image.json)" >/dev/null
+          fi
+          echo "Dev: $API_URL. To send it to prod: Actions -> promote -> sha $SHA" >> "$GITHUB_STEP_SUMMARY"
