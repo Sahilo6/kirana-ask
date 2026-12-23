@@ -26,6 +26,7 @@ class Health(BaseModel):
     env: str
     rows: int
     provider: str
+    version: str
 
 
 class SalesReply(BaseModel):
@@ -90,7 +91,8 @@ def check_known(name: str, value: str | None, allowed: list[str]) -> None:
 @app.get("/api/health", response_model=Health)
 def health() -> Health:
     return Health(
-        status="ok", env=os.environ.get("ENV_NAME", "local"), rows=len(data.ROWS), provider=provider_name()
+        status="ok", env=os.environ.get("ENV_NAME", "local"), rows=len(data.ROWS), provider=provider_name(),
+        version="1.1",
     )
 
 
