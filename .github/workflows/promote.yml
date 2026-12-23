@@ -1,0 +1,93 @@
+# promote: put ONE release, one that dev already ran and smoke tested, into PROD.
+#
+# You start it by hand: Actions -> promote -> Run workflow -> paste the commit SHA from a deploy run.
+# The job names the GitHub environment "prod", which has a required reviewer: it waits until that
+# person clicks "Approve". Only then does GitHub issue the OIDC token (sub ...:environment:prod)
+# that kirana-deploy trusts for prod.
+#
+# Nothing is built here: prod gets the SAME image digest dev tested, and the Terraform files of that
+# same commit. Rollback = run this again with the previous release's SHA.
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Full commit SHA of a release (see the deploy run summary)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kirana-deploy # never at the same time as a deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  REPO: kirana-app
+  SHA: ${{ inputs.sha }}
+
+jobs:
+  check:
+    name: Check the input before anyone is asked to approve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: It must be a full 40-character commit SHA
+        run: |
+          echo "$SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "Not a full commit SHA: '$SHA'"; exit 1; }
+
+  prod:
+    needs: check
+    if: github.ref == 'refs/heads/main' # run from main only
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: prod # waits for the required reviewer; sets the OIDC sub to ...:environment:prod
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the whole history, so we can check out the release's own commit
+
+      - name: Use the release's own commit (its Terraform), and check it is on main
+        run: |
+          git merge-base --is-ancestor "$SHA" HEAD || { echo "$SHA is not on main"; exit 1; }
+          git checkout --quiet --detach "$SHA"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: promote-${{ github.run_id }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Find the release's image digest (refuse if dev never passed with it)
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          echo "ACCOUNT=$ACCOUNT" >> "$GITHUB_ENV"
+          DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="release-$SHA" \
+            --query 'imageDetails[0].imageDigest' --output text) \
+            || { echo "No image tagged release-$SHA: dev never passed its smoke test with it."; exit 1; }
+          echo "IMAGE_URI=$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/$REPO@$DIGEST" >> "$GITHUB_ENV"
+          echo "Prod image: $REPO@$DIGEST (no rebuild)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform apply prod with the same digest
+        run: |
+          terraform -chdir=infra/app init -input=false \
+            -backend-config="bucket=kirana-tfstate-$ACCOUNT" -backend-config="key=kirana/prod/terraform.tfstate"
+          terraform -chdir=infra/app apply -input=false -auto-approve -var env=prod -var "image_uri=$IMAGE_URI"
+          echo "API_URL=$(terraform -chdir=infra/app output -raw api_url)" >> "$GITHUB_ENV"
+
+      - name: Smoke test prod (one retry for a cold start)
+        run: |
+          python3 infra/smoke.py "$API_URL" || { sleep 20; python3 infra/smoke.py "$API_URL"; }
+          echo "Prod: $API_URL now runs release $SHA" >> "$GITHUB_STEP_SUMMARY"
