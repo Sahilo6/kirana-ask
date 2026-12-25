@@ -51,3 +51,5 @@ strict-transport-security: max-age=31536000
 - Cache: `x-cache: Miss from cloudfront` on the first run, `x-cache: Hit from cloudfront` on the second
 - Uploaded a new heading without an invalidation: `<h1>Kirana Ask</h1>` (the old edge copy). After invalidating / and /index.html: `<h1>Kirana Ask (test)</h1>`
 - CSP: an injected `<img onerror>` in the console was refused ("Refused to execute inline event handler"); `textContent` showed `<b>hi</b>` as plain text.
+- Prod: https://d1mrr1ftnv7hi7.cloudfront.net, promoted by run 51824748660 (approved, same digest, page uploaded, smoke `--page` green). `POST /api/ask` "How much rice did we sell in March?": 1280 units, Rs 79360, `checked: true`.
+- Merge e091eb1 deployed dev by itself: upload, invalidation and `smoke.py --page` green in run 51824430538. No file uploaded by hand after the first sync.

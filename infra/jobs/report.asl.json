@@ -1,0 +1,61 @@
+{
+  "Comment": "Kirana Ask monthly sales note: compute, write, check, then save the note or code's own lines. Any error marks the job failed.",
+  "StartAt": "Compute",
+  "States": {
+    "Compute": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "compute", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}],
+      "Next": "Write"
+    },
+    "Write": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "write", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Retry": [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "BackoffRate": 2.0, "MaxAttempts": 2}],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}],
+      "Next": "Check"
+    },
+    "Check": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "check", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}],
+      "Next": "CheckPassed"
+    },
+    "CheckPassed": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.check", "StringEquals": "pass", "Next": "Save"}],
+      "Default": "SaveCodeLines"
+    },
+    "Save": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "save", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}],
+      "Next": "Done"
+    },
+    "SaveCodeLines": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "save", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}],
+      "Next": "Done"
+    },
+    "Done": {"Type": "Succeed"},
+    "MarkFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"step": "fail", "job.$": "$"}},
+      "OutputPath": "$.Payload",
+      "Next": "Failed"
+    },
+    "Failed": {"Type": "Fail", "Error": "JobFailed", "Cause": "A step failed; the job row says why."}
+  }
+}
