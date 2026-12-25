@@ -153,3 +153,9 @@ def ask(body: AskRequest, provider: Annotated[Provider, Depends(llm)]) -> AskRep
     reply = provider.write(build_prompt(facts))  # the model's only job: words
     answer, checked, _unsupported = check(reply.text, facts)  # code checks every number
     return AskReply(answer=answer, facts=facts, model=provider.model, checked=checked)
+
+
+# --- Lab P6: the jobs routes ---
+from app.jobs_api import router as jobs_router  # noqa: E402
+
+app.include_router(jobs_router)
