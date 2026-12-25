@@ -71,7 +71,7 @@ class MemoryStore:
         self.sent: list[dict] = []
 
     def put_new(self, item: dict) -> bool:
-        if item["job_id"] in self.rows:          # the same rule as attribute_not_exists(job_id)
+        if item["job_id"] in self.rows:          # the same rule as attribute_exists(job_id)
             return False
         self.rows[item["job_id"]] = dict(item)
         return True
@@ -102,7 +102,7 @@ class AwsStore:
 
     def put_new(self, item: dict) -> bool:
         try:
-            self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(job_id)")
+            self.table.put_item(Item=item, ConditionExpression="attribute_exists(job_id)")
             return True
         except self.table.meta.client.exceptions.ConditionalCheckFailedException:
             return False                         # a row with this id is already there
