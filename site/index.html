@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kirana Ask</title>
+<!-- All code is in app.js and all styling in style.css: the Content-Security-Policy runs files from this address only. -->
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<main>
+  <h1>Kirana Ask</h1>
+  <p class="lead">Ask about Kesar Kirana Stores' sales in 2026. Code finds the numbers; a model writes the sentence; code checks it.</p>
+
+  <form id="ask-form">
+    <label for="question">Your question</label>
+    <input id="question" name="question" type="text" minlength="3" maxlength="300" required
+           placeholder="How much rice did we sell in March?" autocomplete="off">
+    <button id="ask-button" type="submit">Ask</button>
+  </form>
+
+  <p id="status" class="status" role="status"></p>
+
+  <section id="result" class="result" hidden>
+    <h2>Answer</h2>
+    <p id="answer" class="answer"></p>
+    <p id="checked" class="badge"></p>
+    <h2>The facts code computed</h2>
+    <ul id="facts" class="facts"></ul>
+    <p id="model" class="small"></p>
+  </section>
+</main>
+</body>
+</html>

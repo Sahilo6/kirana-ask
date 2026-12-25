@@ -5,8 +5,8 @@
 # person clicks "Approve". Only then does GitHub issue the OIDC token (sub ...:environment:prod)
 # that kirana-deploy trusts for prod.
 #
-# Nothing is built here: prod gets the SAME image digest dev tested, and the Terraform files of that
-# same commit. Rollback = run this again with the previous release's SHA.
+# Nothing is built here: prod gets the SAME image digest dev tested, and the Terraform and page
+# files of that same commit. Rollback = run this again with the previous release's SHA.
 name: promote
 
 on:
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the whole history, so we can check out the release's own commit
 
-      - name: Use the release's own commit (its Terraform), and check it is on main
+      - name: Use the release's own commit (its Terraform and its page), and check it is on main
         run: |
           git merge-base --is-ancestor "$SHA" HEAD || { echo "$SHA is not on main"; exit 1; }
           git checkout --quiet --detach "$SHA"
@@ -85,9 +85,18 @@ jobs:
           terraform -chdir=infra/app init -input=false \
             -backend-config="bucket=kirana-tfstate-$ACCOUNT" -backend-config="key=kirana/prod/terraform.tfstate"
           terraform -chdir=infra/app apply -input=false -auto-approve -var env=prod -var "image_uri=$IMAGE_URI"
-          echo "API_URL=$(terraform -chdir=infra/app output -raw api_url)" >> "$GITHUB_ENV"
+          echo "SITE_URL=$(terraform -chdir=infra/app output -raw site_url)" >> "$GITHUB_ENV"
+          echo "BUCKET=$(terraform -chdir=infra/app output -raw site_bucket)" >> "$GITHUB_ENV"
+          echo "DIST=$(terraform -chdir=infra/app output -raw distribution_id)" >> "$GITHUB_ENV"
 
-      - name: Smoke test prod (one retry for a cold start)
+      - name: Upload the same page files and clear the CloudFront cache
         run: |
-          python3 infra/smoke.py "$API_URL" || { sleep 20; python3 infra/smoke.py "$API_URL"; }
-          echo "Prod: $API_URL now runs release $SHA" >> "$GITHUB_STEP_SUMMARY"
+          aws s3 sync site/ "s3://$BUCKET/" --delete
+          ID=$(aws cloudfront create-invalidation --distribution-id "$DIST" --paths '/*' \
+            --query 'Invalidation.Id' --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$ID"
+
+      - name: Smoke test prod through CloudFront (one retry for a cold start)
+        run: |
+          python3 infra/smoke.py "$SITE_URL" --page || { sleep 20; python3 infra/smoke.py "$SITE_URL" --page; }
+          echo "Prod: $SITE_URL now runs release $SHA" >> "$GITHUB_STEP_SUMMARY"

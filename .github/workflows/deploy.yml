@@ -3,8 +3,8 @@
 #   1. log in to AWS by OIDC (no stored keys): GitHub signs a token, AWS trusts this repo's main only
 #   2. build the image ONCE, push it to ECR tagged with the commit SHA, read its digest
 #   3. terraform apply dev with that digest
-#   4. smoke test dev's API; if it passes, tag the image release-<sha>: prod may run it
-#      (the page and CloudFront come in Lab P5)
+#   4. upload site/ to dev's bucket, clear CloudFront's cache
+#   5. smoke test through CloudFront; if it passes, tag the image release-<sha>: prod may run it
 #
 # Set once in GitHub: Settings -> Secrets and variables -> Actions -> Variables:
 #   AWS_DEPLOY_ROLE_ARN   terraform -chdir=infra/bootstrap output -raw deploy_role_arn
@@ -75,10 +75,19 @@ jobs:
           terraform -chdir=infra/app init -input=false \
             -backend-config="bucket=kirana-tfstate-$ACCOUNT" -backend-config="key=kirana/dev/terraform.tfstate"
           terraform -chdir=infra/app apply -input=false -auto-approve -var env=dev -var "image_uri=$IMAGE_URI"
-          echo "API_URL=$(terraform -chdir=infra/app output -raw api_url)" >> "$GITHUB_ENV"
+          echo "SITE_URL=$(terraform -chdir=infra/app output -raw site_url)" >> "$GITHUB_ENV"
+          echo "BUCKET=$(terraform -chdir=infra/app output -raw site_bucket)" >> "$GITHUB_ENV"
+          echo "DIST=$(terraform -chdir=infra/app output -raw distribution_id)" >> "$GITHUB_ENV"
 
-      - name: Smoke test dev (one retry for a cold start)
-        run: python3 infra/smoke.py "$API_URL" || { sleep 20; python3 infra/smoke.py "$API_URL"; }
+      - name: Upload the page and clear the CloudFront cache
+        run: |
+          aws s3 sync site/ "s3://$BUCKET/" --delete
+          ID=$(aws cloudfront create-invalidation --distribution-id "$DIST" --paths '/*' \
+            --query 'Invalidation.Id' --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$ID"
+
+      - name: Smoke test dev through CloudFront (one retry for a cold start)
+        run: python3 infra/smoke.py "$SITE_URL" --page || { sleep 20; python3 infra/smoke.py "$SITE_URL" --page; }
 
       - name: Mark this image as a release (dev passed), so promote.yml may send it to prod
         run: |
@@ -91,4 +100,4 @@ jobs:
               --image-manifest "$(jq -r '.images[0].imageManifest' image.json)" \
               --image-manifest-media-type "$(jq -r '.images[0].imageManifestMediaType' image.json)" >/dev/null
           fi
-          echo "Dev: $API_URL. To send it to prod: Actions -> promote -> sha $SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Dev: $SITE_URL. To send it to prod: Actions -> promote -> sha $SHA" >> "$GITHUB_STEP_SUMMARY"

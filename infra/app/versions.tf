@@ -1,8 +1,9 @@
 # The app stack: ONE set of files, applied twice, once per environment.
 #
-#   curl --> API Gateway kirana-<env>-http (api.tf)
-#              --> Lambda kirana-<env>-api (lambda.tf, image from ECR)
-#                    --> Bedrock (one model) and its own log group
+#   browser --> CloudFront --+-- /*      --> S3 bucket kirana-<env>-site-<account> (private, OAC)
+#               (cdn.tf)     +-- /api/*  --> API Gateway kirana-<env>-http (api.tf)
+#                                              --> Lambda kirana-<env>-api (lambda.tf, image from ECR)
+#                                                    --> Bedrock (one model) and its own log group
 #
 # Nothing here runs when nobody asks: no servers, no load balancer. Idle, it costs about nothing.
 #
