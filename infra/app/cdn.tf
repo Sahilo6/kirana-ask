@@ -26,7 +26,7 @@ resource "aws_cloudfront_origin_access_control" "site" {
 locals {
   csp = join("; ", [
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
     "style-src 'self'",
     "img-src 'self'",
     "connect-src 'self'", # fetch() may call this address only: /api/ask
