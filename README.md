@@ -48,21 +48,6 @@ x-content-type-options: nosniff
 strict-transport-security: max-age=31536000
 ```
 - Direct S3 read: 403. Through CloudFront: 200
-- Cache: `x-cache: Miss from cloudfront` then `x-cache: Miss from cloudfront`
-- Uploaded a new heading without an invalidation: `<h1>Kirana Ask</h1>` (the old edge copy). After invalidating / and /index.html: `<h1>Kirana Ask (test)</h1>`
-
-### Lab P5: the page on CloudFront (2026-12-25)
-- Dev: https://d20hzbie7ab1zl.cloudfront.net
-- `POST /api/ask` through CloudFront: `{"answer":"In November 2026, Kesar Kirana Stores sold 553 units of tea for 66360 Indian rupees.","facts":{"item":"tea","period":"November 2026","units":553,"amount_inr":66360},"model":"google.gemma-3-12b-it","checked":true}`
-- Headers on the page:
-```
-HTTP/2 200 
-x-frame-options: DENY
-content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
-x-content-type-options: nosniff
-strict-transport-security: max-age=31536000
-```
-- Direct S3 read: 403. Through CloudFront: 200
-- Cache: `x-cache: Hit from cloudfront` then `x-cache: Hit from cloudfront`
+- Cache: `x-cache: Miss from cloudfront` on the first run, `x-cache: Hit from cloudfront` on the second
 - Uploaded a new heading without an invalidation: `<h1>Kirana Ask</h1>` (the old edge copy). After invalidating / and /index.html: `<h1>Kirana Ask (test)</h1>`
 - CSP: an injected `<img onerror>` in the console was refused ("Refused to execute inline event handler"); `textContent` showed `<b>hi</b>` as plain text.
