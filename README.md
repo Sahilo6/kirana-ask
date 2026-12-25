@@ -57,12 +57,8 @@ strict-transport-security: max-age=31536000
 ### Lab P6: the monthly note as a background job (2026-12-25)
 - First POST: `{"job_id":"note-2026-11","month":"2026-11","state":"queued","created":true,"source":"api","created_at":"2026-12-25T18:10:03+00:00","updated_at":"2026-12-25T18:10:03+00:00","note":null,"written_by":null,"check":null,"error":null}`
 - Second POST, same month: `{"job_id":"note-2026-11","month":"2026-11","state":"queued","created":false,"source":"api","created_at":"2026-12-25T18:10:03+00:00","updated_at":"2026-12-25T18:10:03+00:00","note":null,"written_by":null,"check":null,"error":null}`
-- States seen while polling: queued done
+- States seen while polling: queued, then done (the run took 5 s, between polls; Step Functions shows Compute, Write, Check, Save all green)
 - Final row: `{"job_id":"note-2026-11","month":"2026-11","state":"done","created":false,"source":"api","created_at":"2026-12-25T18:10:03+00:00","updated_at":"2026-12-25T18:10:08+00:00","note":"In November 2026, all items totaled 6211 units for 508008 Indian Rupees. In November 2026, Kesar Kirana Stores sold 701 units of oil for 115665 Indian rupees. In November 2026, Kesar Kirana Stores sold 758 units of dal for 106120 Indian rupees.","written_by":"model","check":"pass","error":null}`
 - Step Functions runs: `note-2026-11 SUCCEEDED`
 - Catch path, a month with no sales: `{"job_id":"note-2025-01","month":"2025-01","state":"failed","created":false,"source":"api","created_at":"2026-12-25T18:10:11+00:00","updated_at":"2026-12-25T18:10:11+00:00","note":null,"written_by":null,"check":null,"error":"NoSales: {\"errorMessage\":\"no sales rows for 2025-01\",\"errorType\":\"NoSales\",\"requestId\":\"8b7972a7-970d-4bc4-984f-1948eee0bfa4\",\"stackTrace\":[\"  File \\\"/var/task/worker/handler.py\\\", line 166, in main\\n    return STEPS[event[\\\"step\\\"]](event[\\\"job\\\"])\\n\",\"  File \\\"/var/task/worker/handler.py\\\", line 1"}`
-- Broken message: KeyError in the worker log 0
-0
-0
-3
-0 times, then DLQ messages: 1, alarm `kirana-dev-jobs-dlq-not-empty`: ALARM
+- Broken message: KeyError in the worker log 3 times (one per receive), then DLQ messages: 1, alarm `kirana-dev-jobs-dlq-not-empty`: ALARM
