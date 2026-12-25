@@ -35,3 +35,19 @@ One real call to Gemma 3 12B on Amazon Bedrock (ap-south-1), 2026-12-17:
 - Prod changed only after my approval, with the same digest as dev (`get-function` ImageUri equal).
 - A run from branch `p4-fence` was refused at login: `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 - Rollback drill, no rebuild: promote 05fe560 (`"version":"1.1"`), promote 781aac2 (no version), promote 05fe560 again (`"version":"1.1"`). Runs 51372272211, 51372621030, 51372975058.
+
+### Lab P5: the page on CloudFront (2026-12-25)
+- Dev: https://d20hzbie7ab1zl.cloudfront.net
+- `POST /api/ask` through CloudFront: `{"answer":"In November 2026, tea sales were 553 units for 66360 Indian Rupees.","facts":{"item":"tea","period":"November 2026","units":553,"amount_inr":66360},"model":"google.gemma-3-12b-it","checked":true}`
+- Headers on the page:
+```
+HTTP/2 200 
+x-frame-options: DENY
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+x-content-type-options: nosniff
+strict-transport-security: max-age=31536000
+```
+- Direct S3 read: 403. Through CloudFront: 200
+- Cache: `x-cache: Miss from cloudfront` on the first run, `x-cache: Hit from cloudfront` on the second
+- Uploaded a new heading without an invalidation: `<h1>Kirana Ask</h1>` (the old edge copy). After invalidating / and /index.html: `<h1>Kirana Ask (test)</h1>`
+- CSP: an injected `<img onerror>` in the console was refused ("Refused to execute inline event handler"); `textContent` showed `<b>hi</b>` as plain text.
